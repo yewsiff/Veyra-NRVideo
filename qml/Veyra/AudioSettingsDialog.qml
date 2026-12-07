@@ -138,6 +138,7 @@ DialogLayer {
                 onMoved: veyra.audioOffsetMs = Math.round(value / 10) * 10
             }
         }
+        LipSyncTrimRow {}
         VRow {
             label: qsTr("当前偏差")
             hint: qsTr("软件内测得的音画偏差，不是扬声器实测；只在采集卡 / PS5 实时输入时有")

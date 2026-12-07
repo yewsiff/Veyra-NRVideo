@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QWindow>
 #include "veyra/ngx/AnrProvider.h"
+#include "veyra/sink/PushAudioTrim.h"
 #include "veyra/gfx/AmfFrcBackend.h"
 #include "veyra/gfx/RifeDmlBackend.h"
 #include "veyra/pipeline/VfgAmdDmlBackend.h"
@@ -395,6 +396,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"playlistHeight", {320, 1400}},
         // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
         {"networkPrebuffer", {-1, 60}},
+        // Lip sync by hand: milliseconds on top of the automatic sound delay (sink/PushAudioTrim.h, from PushFPS).
+        {"pushAudioTrimMs", {-250, 250}},
         {"networkTimeshift", {0, 600}},
         // Live recording: the target bitrate for the file, and the frame rate
         // cap (0 keeps the presented rate).
@@ -674,6 +677,8 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     }
     if(key==QLatin1String("captureShowAllFrameRates"))emit captureChanged();
     else if (key == QLatin1String("magewellLowLatency")) source::magewell::setLowLatencyPreference(impl_->prefBool("magewellLowLatency", false));
+    else if (key == QLatin1String("pushAudioTrimMs"))
+        sink::setPushAudioTrimMs(impl_->prefInt("pushAudioTrimMs", 0));   // read by the sound session; a change re-anchors it once
     else if (key == QLatin1String("blackmagicNativeCapture")) { if(impl_->captureListed)refreshCaptureDevices();emit captureChanged(); }
     else if (key == QLatin1String("language")) {
         const QString code = i18n::resolve(impl_->prefString("language"));

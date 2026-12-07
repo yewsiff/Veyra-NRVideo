@@ -58,6 +58,7 @@ ColumnLayout {
                 onMoved: value => veyra.audioOffsetMs = Math.round(value)
             }
         }
+        LipSyncTrimRow {}
         VRow {
             label: qsTr("输出设备与声道")
             hint: veyra.audioOutputStatus || qsTr("选择播放设备、强制立体声下混或 HDMI 直通")

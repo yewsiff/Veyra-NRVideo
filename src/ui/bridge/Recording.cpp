@@ -347,6 +347,7 @@ void QmlPlayerBridge::openCaptureDialog() { emit navigate(QStringLiteral("captur
 void QmlPlayerBridge::openPs5Dialog() { emit navigate(QStringLiteral("ps5")); }
 void QmlPlayerBridge::openScreenCaptureDialog() { emit navigate(QStringLiteral("screen")); }
 void QmlPlayerBridge::openAudioDialog() { emit navigate(QStringLiteral("audio")); }
+void QmlPlayerBridge::openCropDialog() { emit navigate(QStringLiteral("crop")); }
 void QmlPlayerBridge::openSubtitleDialog() { emit navigate(QStringLiteral("subtitle")); }
 
 

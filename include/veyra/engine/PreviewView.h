@@ -20,6 +20,29 @@ struct PreviewView {
         return ((angle%90==0?unsigned(angle/90):0)+userQuarterTurns)%4;
     }
     void rotateClockwise(){userQuarterTurns=(userQuarterTurns+1)%4;zoom=1;centerX=centerY=.5f;}
+    // Crop (ported from PushFPS 80a0a1fa, GPL-3.0-or-later, DosukaSOL and the PushFPS contributors):
+    // the share of the picture, as it is shown (after rotation), cut from each side. Fit, fill and
+    // stretch then work on the part that is kept; the rest is not drawn (VideoPresenter scissors to
+    // keptRect). All zero is the whole picture, and every result below is then exactly what it was
+    // before. Each side at most kMaxCrop. The adaptive ultrawide mode bends the picture horizontally,
+    // so a crop never applies there. Whoever sets a crop also sets centerX/centerY
+    // (cropCenterX/cropCenterY put the kept part in the middle).
+    static constexpr float kMaxCrop=.45f;
+    float cropLeft=0,cropTop=0,cropRight=0,cropBottom=0;
+    bool cropped()const{return mode!=kAdaptiveWideMode&&(cropLeft>0||cropTop>0||cropRight>0||cropBottom>0);}
+    static float cropSide(float v){return std::isfinite(v)?std::clamp(v,0.0f,kMaxCrop):0.0f;}
+    float keptWidth()const{return cropped()?1-cropSide(cropLeft)-cropSide(cropRight):1.0f;}
+    float keptHeight()const{return cropped()?1-cropSide(cropTop)-cropSide(cropBottom):1.0f;}
+    float cropCenterX()const{return cropped()?.5f+(cropSide(cropLeft)-cropSide(cropRight))*.5f:.5f;}
+    float cropCenterY()const{return cropped()?.5f+(cropSide(cropTop)-cropSide(cropBottom))*.5f:.5f;}
+    // The kept part of the picture in client pixels, for a picture drawn renderedSize large with
+    // (centerX, centerY) in the middle of the client area.
+    struct Rect{float left=0,top=0,right=0,bottom=0;};
+    Rect keptRect(float cw,float ch,float rw,float rh)const{
+        const float l=cropped()?cropSide(cropLeft):0,t=cropped()?cropSide(cropTop):0;
+        const float r=cropped()?cropSide(cropRight):0,b=cropped()?cropSide(cropBottom):0;
+        return {cw*.5f+(l-centerX)*rw,ch*.5f+(t-centerY)*rh,cw*.5f+(1-r-centerX)*rw,ch*.5f+(1-b-centerY)*rh};
+    }
     std::pair<float,float> sourceUv(float u,float v)const {
         switch(quarterTurns()){
         case 1:return {v,1-u};case 2:return {1-u,1-v};case 3:return {1-v,u};default:return {u,v};
@@ -57,6 +80,16 @@ struct PreviewView {
         if(cw<=0||ch<=0||iw<=0||ih<=0)return {0,0};
         const float orientedH=(quarterTurns()&1)?iw:ih;
         if(mode==1)return {(quarterTurns()&1?ih:iw)*zoom,orientedH*zoom};
+        if(cropped()){
+            // The kept part is what fits, fills or is stretched; the size returned is still the whole
+            // picture's, so the presenter, the mouse and the overlays keep one transform.
+            const float keepW=keptWidth(),keepH=keptHeight();
+            if(mode==3)return {cw*zoom/keepW,ch*zoom/keepH};
+            const float virtualW=float(aspect(iw,ih))*orientedH;
+            const float visibleW=virtualW*keepW,visibleH=orientedH*keepH;
+            const float scale=(mode==2?std::max(cw/visibleW,ch/visibleH):std::min(cw/visibleW,ch/visibleH))*zoom;
+            return {virtualW*scale,orientedH*scale};
+        }
         if(mode==3)return {cw*zoom,ch*zoom};
         const float virtualW=float(aspect(iw,ih))*orientedH;
         const float viewZoom=mode==kAdaptiveWideMode?zoom*(1.0f+adaptiveZoom*.01f):zoom;

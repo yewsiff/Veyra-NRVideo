@@ -470,6 +470,23 @@ void QmlPlayerBridge::setAdaptiveZoom(int value) {
     i.prefsSaveTimer->start();
     emit compareChanged();
 }
+// Crop and resize of the console picture (ported from PushFPS 80a0a1fa, GPL-3.0-or-later).
+// Preferences: pushCropL/T/R/B in thousandths of the picture, pushCropZoom in percent, pushCropX/Y in
+// thousandths of the window, all behind the switch pushCropOn. Only for a console picture (capture
+// card, PS5, PC or Xbox streaming): a film or a captured window keeps its whole picture. Not while
+// XeSS presents its own frames (its guidance is made for the whole picture).
+std::array<int, 7> QmlPlayerBridge::pushCropValues() const {
+    static constexpr std::array<int, 7> none{0, 0, 0, 0, 100, 0, 0};
+    const auto& i = *impl_;
+    if (!i.prefBool("pushCropOn", false) || i.snapshot.presentationProviderOwned) return none;
+    const QString kind = sourceKind();
+    if (kind != QLatin1String("capture") && kind != QLatin1String("ps5") && kind != QLatin1String("moonlight") &&
+        kind != QLatin1String("xbox")) return none;
+    return {std::clamp(i.prefInt("pushCropL", 0), 0, 450), std::clamp(i.prefInt("pushCropT", 0), 0, 450),
+            std::clamp(i.prefInt("pushCropR", 0), 0, 450), std::clamp(i.prefInt("pushCropB", 0), 0, 450),
+            std::clamp(i.prefInt("pushCropZoom", 100), 25, 400),
+            std::clamp(i.prefInt("pushCropX", 0), -1000, 1000), std::clamp(i.prefInt("pushCropY", 0), -1000, 1000)};
+}
 void QmlPlayerBridge::applyAspect(bool force) {
     auto& i = *impl_;
     const int mode = i.screenCropPreview ? 0 : i.screenFillActive ? 2 : i.aspectMode;
@@ -478,8 +495,12 @@ void QmlPlayerBridge::applyAspect(bool force) {
     const auto e = i.snapshot.metrics.resolution.output;
     const QSize client(r.right, r.bottom), image(int(e.width), int(e.height));
     const double dar=sourceAspect();
-    if (!force && mode == i.aspectApplied && client == i.screenFitClient && image == i.screenFitImage && dar == i.screenFitAspect) return;
-    i.screenFitClient = client; i.screenFitImage = image; i.aspectApplied = mode; i.screenFitAspect = dar;
+    static constexpr std::array<int, 7> noCrop{0, 0, 0, 0, 100, 0, 0};
+    // Crop: never while a screen-capture region is being chosen, nor in the adaptive ultrawide mode.
+    const std::array<int, 7> crop = i.screenCropPreview || mode == engine::PreviewView::kAdaptiveWideMode ? noCrop : pushCropValues();
+    if (!force && mode == i.aspectApplied && client == i.screenFitClient && image == i.screenFitImage && dar == i.screenFitAspect && crop == i.pushCropApplied) return;
+    const bool cropWasOn = i.pushCropApplied != noCrop;
+    i.screenFitClient = client; i.screenFitImage = image; i.aspectApplied = mode; i.screenFitAspect = dar; i.pushCropApplied = crop;
     auto view=force||i.screenCropPreview?engine::PreviewView{}:i.engine.previewView();
     view.mode=mode;
     if(mode==engine::PreviewView::kAdaptiveWideMode){
@@ -487,9 +508,23 @@ void QmlPlayerBridge::applyAspect(bool force) {
         view.adaptiveZoom=i.adaptiveZoom;
     }
     view.displayAspect=dar>0&&image.height()>0&&std::abs(dar-double(image.width())/image.height())>.001?dar:0;
+    view.cropLeft=crop[0]/1000.0f;view.cropTop=crop[1]/1000.0f;view.cropRight=crop[2]/1000.0f;view.cropBottom=crop[3]/1000.0f;
+    if(crop!=noCrop){
+        // The crop owns size and position while it is on. (Without it the wheel zoom and pan stay as
+        // they were; switching the crop off puts the whole picture back in the middle once.)
+        view.zoom=crop[4]/100.0f;
+        view.centerX=view.cropCenterX();view.centerY=view.cropCenterY();
+        if((crop[5]||crop[6])&&client.width()>0&&client.height()>0&&image.width()>0&&image.height()>0){
+            // Moving the picture right by a share of the window is moving the view's centre left by that
+            // many of the picture's own drawn pixels.
+            auto sized=view;if(sized.displayAspect==0)sized.displayAspect=i.engine.previewView().displayAspect;
+            const auto [rw,rh]=sized.renderedSize(float(client.width()),float(client.height()),float(image.width()),float(image.height()));
+            if(rw>0&&rh>0){view.centerX-=crop[5]/1000.0f*float(client.width())/rw;view.centerY-=crop[6]/1000.0f*float(client.height())/rh;}
+        }
+    }else if(cropWasOn){view.zoom=1;view.centerX=view.centerY=.5f;}
     i.engine.previewView(view);
-    veyra::log::info("ui-aspect", std::format("mode={} zoom={:.3f} dar={:.4f} client={}x{} image={}x{}",mode,view.zoom,dar,
-        client.width(),client.height(),image.width(),image.height()));
+    veyra::log::info("ui-aspect", std::format("mode={} zoom={:.3f} dar={:.4f} client={}x{} image={}x{} crop={},{},{},{} offset={},{}",mode,view.zoom,dar,
+        client.width(),client.height(),image.width(),image.height(),crop[0],crop[1],crop[2],crop[3],crop[5],crop[6]));
 }
 
 // --- design gap D18 / C15 / E20 / F21 / F24 ------------------------------------

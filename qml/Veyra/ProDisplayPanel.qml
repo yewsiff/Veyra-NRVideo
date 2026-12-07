@@ -87,6 +87,27 @@ ColumnLayout {
                 onMoved: value => veyra.adaptiveZoom = Math.round(value)
             }
         }
+        // Crop and resize of the console picture (ported from PushFPS): the switch keeps the values.
+        VRow {
+            objectName: "display-crop-row"
+            label: qsTr("裁剪和缩放")
+            hint: veyra.aspectMode === 7 ? qsTr("「自适应超宽屏」比例不支持裁剪")
+                : qsTr("裁掉主机画面的黑边或调整大小和位置；只影响屏幕显示")
+            RowLayout {
+                spacing: 6
+                VSwitch {
+                    objectName: "display-crop-on"
+                    checked: veyra.preferences.pushCropOn === true
+                    onToggled: checked => veyra.setPreference("pushCropOn", checked)
+                }
+                VButton {
+                    objectName: "display-crop-edit"
+                    ghost: true
+                    text: qsTr("编辑…")
+                    onClicked: veyra.openCropDialog()
+                }
+            }
+        }
         VRow {
             label: qsTr("送显画面缩放")
             hint: qsTr("默认高质量（Lanczos-2 AA 抗混叠），全屏与缩放画面更锐利；显卡吃紧时可切「省性能」使用双线性缩放")

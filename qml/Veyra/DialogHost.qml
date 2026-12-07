@@ -287,6 +287,14 @@ Item {
         }
     }
 
+    // Crop and resize of the console picture (ported from PushFPS).
+    Loader {
+        active: host.dialog === "crop"
+        sourceComponent: CropDialog {
+            dialogHost: host
+        }
+    }
+
     Loader {
         id: saveDialogLoader
         active: host.dialog === "save"

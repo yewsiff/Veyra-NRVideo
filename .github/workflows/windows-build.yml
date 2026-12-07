@@ -161,6 +161,24 @@ jobs:
           $shaders = ninja -C C:\b -t targets all | ForEach-Object { ($_ -split ':')[0] } | Where-Object { $_ -match '^veyra_shader_' } | Sort-Object -Unique
           if ($shaders) { cmake --build C:\b --parallel --target @shaders }
 
+      # Verification branch only: the unit tests that cover the HD60 S+ fix and the PushFPS ports.
+      - name: Build and run the change's unit tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false   # run every test, report all failures at the end
+          $tests = 'veyra_capture_color_tests', 'veyra_push_audio_trim_tests', 'veyra_view_crop_tests', 'veyra_ui_i18n_tests'
+          cmake --build C:\b --parallel --target @tests
+          $env:PATH = "C:\v\installed\x64-windows\bin;$env:QT_ROOT_DIR\bin;$env:PATH"
+          $failed = @()
+          foreach ($t in $tests) {
+            Write-Host "::group::$t"
+            & "C:\b\$t.exe"
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            Write-Host "$t exit=$code"
+            if ($code -ne 0) { $failed += $t }
+          }
+          if ($failed) { throw "failed: $($failed -join ', ')" }
+
       - name: Stage portable package
         run: |
           $name = "Veyra-$($env:GITHUB_SHA.Substring(0, 10))-win64-ci-no-gpu-runtimes"

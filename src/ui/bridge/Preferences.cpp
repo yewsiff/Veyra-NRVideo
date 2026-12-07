@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QWindow>
 #include "veyra/ngx/AnrProvider.h"
+#include "veyra/sink/PushAudioTrim.h"
 #include "veyra/gfx/AmfFrcBackend.h"
 #include "veyra/gfx/RifeDmlBackend.h"
 #include "veyra/pipeline/VfgAmdDmlBackend.h"
@@ -395,6 +396,11 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"playlistHeight", {320, 1400}},
         // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
         {"networkPrebuffer", {-1, 60}},
+        // Lip sync by hand: milliseconds on top of the automatic sound delay (sink/PushAudioTrim.h, from PushFPS).
+        {"pushAudioTrimMs", {-250, 250}},
+        // Crop and resize of the console picture (View.cpp pushCropValues, PushCrop.js; from PushFPS).
+        {"pushCropL", {0, 450}}, {"pushCropT", {0, 450}}, {"pushCropR", {0, 450}}, {"pushCropB", {0, 450}},
+        {"pushCropZoom", {25, 400}}, {"pushCropX", {-1000, 1000}}, {"pushCropY", {-1000, 1000}},
         {"networkTimeshift", {0, 600}},
         // Live recording: the target bitrate for the file, and the frame rate
         // cap (0 keeps the presented rate).
@@ -417,6 +423,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "startFullscreen", "fullscreenMemoryProtection", "prewarmEnhancement", "prewarmNgxCore", "processAtDisplaySize", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace", "networkAutoReconnect",
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
                                    "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
+                                   // Crop and resize of the console picture (from PushFPS): the switch keeps the values.
+                                   "pushCropOn",
                                    "sourcePresetMemory", "playlistPinned", "fgBorderGuard", "fgAntiFlicker", "amdFlowPyramid", "amdFlowObject",
                                    "vfgPerfOptimized", "fsr4Win10Unlock", "autoWindowsHdr", "proMetersCollapsed",
                                    // Node canvas: left-drag pan for a keyboard or trackpad with no middle button.
@@ -674,6 +682,8 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     }
     if(key==QLatin1String("captureShowAllFrameRates"))emit captureChanged();
     else if (key == QLatin1String("magewellLowLatency")) source::magewell::setLowLatencyPreference(impl_->prefBool("magewellLowLatency", false));
+    else if (key == QLatin1String("pushAudioTrimMs"))
+        sink::setPushAudioTrimMs(impl_->prefInt("pushAudioTrimMs", 0));   // read by the sound session; a change re-anchors it once
     else if (key == QLatin1String("blackmagicNativeCapture")) { if(impl_->captureListed)refreshCaptureDevices();emit captureChanged(); }
     else if (key == QLatin1String("language")) {
         const QString code = i18n::resolve(impl_->prefString("language"));

@@ -1560,3 +1560,31 @@ redistributed in this repository; users extract them locally from their own copy
 of `nvngx_dlssnr.dll` via `tools/amd-nr-m11/setup-models.bat` / `setup-models.ps1`.
 This independent community integration is not affiliated with or endorsed by
 NVIDIA Corporation or AMD.
+
+## PushFPS ports
+
+Features ported from [DosukaSOL/PushFPS](https://github.com/DosukaSOL/PushFPS)
+(GPL-3.0-or-later, Copyright (C) 2026 DosukaSOL and the PushFPS contributors),
+itself a modified version of Veyra. Ported files keep their SPDX/copyright headers.
+
+- Lip sync by hand, from commit `9f227c51a54d6f2fb63770ad1de720d8ccceac6b`:
+  `include/veyra/sink/PushAudioTrim.h` and `tests/unit/PushAudioTrimTests.cpp`
+  unchanged; the session change in `src/sink/CaptureAudioSession.cpp` and the
+  row (`qml/Veyra/LipSyncTrimRow.qml`, from `PushQuickSetup.qml`) adapted to
+  Veyra 2.2.5. Veyra changes: the trim also applies to the recording-tap sync
+  path that PushFPS does not have; the row sits under the sound-sync controls
+  in the audio dialog and the Professional audio panel; translations limited to
+  Veyra's languages with the product name changed.
+- Crop and resize of the console picture, from commit
+  `80a0a1fa6ee250f9f209a6e7bf0a4a40567ac1aa` with the pixel-block fix
+  `3f337ee0` and the drag fix `15f08c85`: crop fields and maths in
+  `include/veyra/engine/PreviewView.h`, the scissor in
+  `src/engine/VideoPresenter.cpp`, `pushCropValues`/`applyAspect` in
+  `src/ui/bridge/View.cpp`, `qml/Veyra/ViewCrop.js` (from `PushCrop.js`),
+  `qml/Veyra/CropDialog.qml` (from `PushCropDialog.qml`) and
+  `tests/unit/ViewCropTests.cpp` (from `PushViewCropTests.cpp`). Veyra changes:
+  the reference sizes in the test are Veyra 2.2.5's; the adaptive ultrawide
+  mode ignores a crop; mouse-wheel zoom is only overridden while a crop is on;
+  the back buffer is cleared when cropped because Veyra's blit skips the
+  clear; no still frame in the editor; recordings and streams always keep the
+  whole picture; opened from Professional > Display.

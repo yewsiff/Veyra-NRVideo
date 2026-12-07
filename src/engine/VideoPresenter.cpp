@@ -856,6 +856,27 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
     // coordinates so that the onscreen image keeps its aspect throughout.
     D3D12_VIEWPORT viewport{0,0,float(sink_.bufferWidth()),float(sink_.bufferHeight()),0,1};
     D3D12_RECT rect{0,0,LONG(sink_.bufferWidth()),LONG(sink_.bufferHeight())};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&rect);
+    // Crop (PreviewView, ported from PushFPS): the kept part of the picture in back-buffer pixels. The
+    // picture draws are scissored to it, so the cut parts are never shown. Without a crop it is the
+    // whole buffer and nothing below differs from before. Every edge lies on an even pixel, inwards:
+    // the pixel shader takes its sampling footprint from 2x2 blocks, and a scissor edge through a block
+    // left WARP with an unshaded neighbour (PushFPS 3f337ee0). At most one pixel per side is lost.
+    const bool cropped=view.cropped()&&rc.right>0&&rc.bottom>0;
+    D3D12_RECT pictureRect=rect;
+    if(cropped){
+        const auto kept=view.keptRect(float(rc.right),float(rc.bottom),renderW,renderH);
+        const float bufferW=float(sink_.bufferWidth()),bufferH=float(sink_.bufferHeight());
+        const float scaleX=bufferW/float(rc.right),scaleY=bufferH/float(rc.bottom);
+        const auto evenUp=[](float value,float bound){return LONG(std::clamp(std::ceil(value*.5f)*2.0f,0.0f,bound));};
+        const auto evenDown=[](float value,float bound){return LONG(std::clamp(std::floor(value*.5f)*2.0f,0.0f,bound));};
+        pictureRect.left=evenUp(kept.left*scaleX,bufferW);
+        pictureRect.top=evenUp(kept.top*scaleY,bufferH);
+        pictureRect.right=std::max(pictureRect.left,evenDown(kept.right*scaleX,bufferW));
+        pictureRect.bottom=std::max(pictureRect.top,evenDown(kept.bottom*scaleY,bufferH));
+        // The blit normally writes every pixel (so this path skips the clear); the scissor leaves the cut
+        // area unwritten, so it is cleared to black here rather than showing an older back buffer.
+        const float black[4]{0,0,0,1};list->ClearRenderTargetView(rtv,black,0,nullptr);
+    }
     list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootSignature(pass_.rootSig.Get());list->SetPipelineState(blitState);
     const float rotationFlags=float(view.quarterTurns()<<6);
     const float samplingFlags=((graph.highQualityPresentation()&&highQualityScaling_)?2.0f:0.0f)+rotationFlags;
@@ -951,6 +972,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
     // next to the constants rather than through the descriptor heap.
     if(doviTable_)list->SetGraphicsRootConstantBufferView(2,doviTable_->GetGPUVirtualAddress()+UINT64(doviTableBound_)*kDoviTableSlotBytes);
     list->SetGraphicsRootDescriptorTable(1,{pass_.heap->GetGPUDescriptorHandleForHeapStart().ptr+size_t(slot+(generated?2:0))*pass_.increment});
+    if(cropped){rect=pictureRect;list->RSSetScissorRects(1,&rect);}   // crop: only the kept part
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);
     // The probe must run whenever something consumes it, not only while the
     // statistics panel is open.
@@ -1021,11 +1043,15 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
             }
             D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=reference;b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;list->ResourceBarrier(1,&b);
             dims[2]=samplingFlags+curveFlag+(graph.hdr10Output()?4:graph.hdrOutput()?0:1)+(graph.videoHdrActive()?8:0);list->SetGraphicsRoot32BitConstants(0,20,dims,0);list->SetGraphicsRootDescriptorTable(1,{pass_.heap->GetGPUDescriptorHandleForHeapStart().ptr+size_t(pipeline::kOutputPoolSlots+refIndex)*pass_.increment});
-            if(comparison==2)rect.right=LONG(std::clamp((rc.right*.5f+(std::clamp(split,0.0f,1.0f)-view.centerX)*renderW)*sink_.bufferWidth()/rc.right,0.0f,float(sink_.bufferWidth())));list->RSSetScissorRects(1,&rect);list->DrawInstanced(3,1,0,0);
+            // (Crop: rect is the kept part by now, so the split never uncovers what was cut; without a
+            // crop rect spans the buffer and the two bounds change nothing.)
+            if(comparison==2)rect.right=std::max(rect.left,std::min(rect.right,LONG(std::clamp((rc.right*.5f+(std::clamp(split,0.0f,1.0f)-view.centerX)*renderW)*sink_.bufferWidth()/rc.right,0.0f,float(sink_.bufferWidth())))));list->RSSetScissorRects(1,&rect);list->DrawInstanced(3,1,0,0);
             std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);
             if(veyra::log::verboseFrameLogs())veyra::log::info("comparison",std::format("real-frame source={} epoch={} revision={} reference={} mode={} split={} (same leased frame)",identity.sourceFrameId,identity.epoch,identity.settingsRevision,baseReference?"base":"input",comparison,split));
         }
     }
+    // Crop: whatever is drawn after the picture (subtitles, statistics, provider work) gets the whole buffer again.
+    if(cropped){rect={0,0,LONG(sink_.bufferWidth()),LONG(sink_.bufferHeight())};list->RSSetScissorRects(1,&rect);}
     const bool frameStatsReady=frameStatsCorner_>=0&&frameStats_.prepare(ctx.device(),graph.outputFormat());
     if((frameStatsReady||hasGpuOverlays)&&sink_.xess()&&!exclusionUiEnabled_&&!xessFrameStatsFailed_){
         xessFrameStatsFailed_=!ensureXessUiSurfaces(ctx.device(),bb->GetDesc());

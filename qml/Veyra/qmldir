@@ -81,6 +81,8 @@ ProStatusLight 1.0 ProStatusLight.qml
 ProStatusSummary 1.0 ProStatusSummary.qml
 ProAddLayerButton 1.0 ProAddLayerButton.qml
 ProAudioPanel 1.0 ProAudioPanel.qml
+LipSyncTrimRow 1.0 LipSyncTrimRow.qml
+CropDialog 1.0 CropDialog.qml
 ProDisplayPanel 1.0 ProDisplayPanel.qml
 
 # Dialog components

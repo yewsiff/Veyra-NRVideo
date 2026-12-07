@@ -867,6 +867,7 @@ struct QmlPlayerBridge::Impl {
     bool compareBase = false;
     double compareSplit = 0.5;
     int aspectMode = 0, aspectApplied = 0;
+    std::array<int, 7> pushCropApplied{0, 0, 0, 0, 100, 0, 0};   // crop and resize, as last given to the view (View.cpp)
     int adaptivePreservation = 87, adaptiveZoom = 0;
     uint64_t aspectSession = 0;
     std::jthread gpuSampler;                 // joined before gpuUtil goes away

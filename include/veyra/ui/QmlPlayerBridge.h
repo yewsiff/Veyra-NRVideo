@@ -21,6 +21,7 @@
 // Scope note: this exposes what the engine can actually do today. Playback
 // speed measurement and requested file-preview rate are separate values.
 #include "veyra/engine/Subtitles.h"
+#include <array>
 #include <QObject>
 #include <QString>
 #include <QRectF>
@@ -1681,6 +1682,7 @@ public:
     Q_INVOKABLE void openPs5Dialog();
     Q_INVOKABLE void openScreenCaptureDialog();
     Q_INVOKABLE void openAudioDialog();
+    Q_INVOKABLE void openCropDialog();   // crop and resize of the console picture (CropDialog.qml)
     Q_INVOKABLE void openSubtitleDialog();
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void setPaused(bool pause);
@@ -1940,6 +1942,9 @@ private:
     QString vrrSummaryText(int level) const;
     void applyPresentation();
     void applyAspect(bool force);
+    // Crop and resize of the console picture (View.cpp, from PushFPS): left, top, right, bottom in
+    // thousandths, size in percent, x and y in thousandths of the window; {0,0,0,0,100,0,0} when off.
+    std::array<int, 7> pushCropValues() const;
     void resumeSource(const QVariantMap& last, bool startupFullscreen);
     void openPath(const QString& path, bool startupFullscreen);
     void resumeCaptureSession(bool startupFullscreen);

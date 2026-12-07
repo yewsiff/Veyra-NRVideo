@@ -2391,12 +2391,14 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     const bool wordPacking=captureUses16BitWords(p.layout.packing);
     const bool otherWide=(wordPacking&&p.layout.format!=AV_PIX_FMT_P010)||p.layout.packing==CapturePacking::V210||p.layout.packing==CapturePacking::Rgb10xLE;
     if(!compressedPath&&!otherWide){
-        std::wstring deviceName;
+        std::wstring deviceName,elgatoDevicePath;
         const auto devices=monikers(false);
         for(size_t i=0;i<devices.size();++i){
-            if(selection.stable?monikerPath(devices[i].Get())==selection.videoPath:i==index){deviceName=propertyString(devices[i].Get(),L"FriendlyName");break;}
+            const auto path=monikerPath(devices[i].Get());
+            if(selection.stable?path==selection.videoPath:i==index){deviceName=propertyString(devices[i].Get(),L"FriendlyName");elgatoDevicePath=path;break;}
         }
-        if(!elgatoHdr->configure(p.device.Get(),deviceName,p.layout.format==AV_PIX_FMT_P010,colorOverride,p.layout.color)){
+        // The path identifies USB cards (HD60 S+/HD60 X) whose HDR control is HID only.
+        if(!elgatoHdr->configure(p.device.Get(),deviceName,p.layout.format==AV_PIX_FMT_P010,colorOverride,p.layout.color,elgatoDevicePath)){
             error_=L"Elgato HDR 输出模式设置失败，请关闭其他采集程序后重新连接，并检查日志中的 capture-elgato。";
             return false;
         }

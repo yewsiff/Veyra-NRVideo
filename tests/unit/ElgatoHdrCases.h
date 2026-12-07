@@ -9,7 +9,7 @@ namespace {
 struct ElgatoProperties final:IKsPropertySet {
     std::array<unsigned char,32> packet{};
     DWORD mode=1;unsigned gets=0,sets=0;
-    bool shortPacket=false,readableMode=true,rejectSet=false,ignoreSet=false,queryFails=false;
+    bool shortPacket=false,readableMode=true,rejectSet=false,ignoreSet=false,queryFails=false,unsupported=false;
     void hdr(unsigned eotf=2){
         packet={};packet[0]=0x87;packet[1]=1;packet[2]=26;packet[4]=static_cast<unsigned char>(eotf);
         packet[22]=0xe8;packet[23]=3;packet[26]=0x90;packet[27]=1;packet[28]=100;
@@ -24,11 +24,11 @@ struct ElgatoProperties final:IKsPropertySet {
     ULONG STDMETHODCALLTYPE AddRef()override{return 2;}
     ULONG STDMETHODCALLTYPE Release()override{return 1;}
     HRESULT STDMETHODCALLTYPE Set(REFGUID id,DWORD prop,LPVOID instance,DWORD instanceSize,LPVOID data,DWORD size)override{
-        ++sets;if(id.Data1!=0xD1E5209F||prop!=722||instance||instanceSize||size!=4)return E_INVALIDARG;
+        ++sets;if(unsupported)return E_PROP_SET_UNSUPPORTED;if(id.Data1!=0xD1E5209F||prop!=722||instance||instanceSize||size!=4)return E_INVALIDARG;
         if(rejectSet)return E_FAIL;if(!ignoreSet)std::memcpy(&mode,data,4);return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Get(REFGUID id,DWORD prop,LPVOID instance,DWORD instanceSize,LPVOID data,DWORD size,DWORD* returned)override{
-        ++gets;*returned=0;if(id.Data1!=0xD1E5209F||instance||instanceSize)return E_INVALIDARG;
+        ++gets;*returned=0;if(unsupported)return E_PROP_SET_UNSUPPORTED;if(id.Data1!=0xD1E5209F||instance||instanceSize)return E_INVALIDARG;
         if((prop==720||prop==721)&&size==16){std::memcpy(data,packet.data()+(prop==720?0:16),16);*returned=shortPacket?15:16;return S_OK;}
         if(prop==722&&size==4&&readableMode){std::memcpy(data,&mode,4);*returned=4;return S_OK;}
         return E_NOTIMPL;
@@ -84,8 +84,98 @@ template<class Check> void elgato4kxMailboxCases(Check check) {
     box={};box.supported=false;
     check(!source::readElgato4kxHdrPacket(&box,3,bytes)&&box.calls==1,"a card without the 4K X unit gets one rejected write and nothing more");
 }
+// Elgato USB card MCU behind HID (HD60 S+ original reports, HD60 X new reports).
+struct ElgatoUsbHid final:veyra::source::ElgatoHidTransport {
+    std::array<unsigned char,32> packet{};
+    bool newChipset=false,badLength=false,failWrites=false;
+    int tonemap=-1;unsigned pendingRegister=0,pendingLength=0,writes=0,reads=0;
+    std::vector<std::vector<unsigned char>> sent;
+    size_t outputReportBytes()const override{return 64;}
+    size_t inputReportBytes()const override{return 64;}
+    bool setOutputReport(std::vector<unsigned char>& r)override{
+        ++writes;sent.push_back(r);
+        if(failWrites||r.size()!=64)return false;
+        if(!newChipset) {
+            if(r[0]==11&&r[1]==0x55&&r[2]==0x0A&&r[3]==1){tonemap=r[4];return true;}
+            if(r[0]==9&&r[1]==0x55){pendingRegister=r[2];pendingLength=r[3];return true;}
+            return false;
+        }
+        if(r[0]!=6||r[3]!=0x55)return false;
+        if(r[1]==6&&r[2]==6&&r[4]==2&&r[5]==0x0A){tonemap=r[6];return true;}
+        if(r[1]==6&&r[2]==7&&r[4]==1){pendingRegister=r[5];pendingLength=r[6];return true;}
+        return false;
+    }
+    bool getInputReport(std::vector<unsigned char>& r)override{
+        ++reads;
+        if(r.empty()||r[0]!=(newChipset?5:10)||pendingRegister!=0x09)return false;
+        if(r.size()!=(newChipset?0x7FFu:64u)||pendingLength!=(newChipset?32u:33u))return false;
+        auto raw=packet;
+        if(badLength){raw[2]=static_cast<unsigned char>(raw[2]+4);raw[3]=static_cast<unsigned char>(raw[3]-4);}
+        std::copy(raw.begin(),raw.end(),r.begin()+1);
+        return true;
+    }
+};
+template<class Check> void elgatoUsbHidCases(Check check) {
+    using namespace veyra;
+    constexpr auto splus=LR"(\\?\usb#vid_0fd9&pid_006a&mi_00#7&1a2b3c4d&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global)";
+    constexpr auto hd60x=LR"(@device:pnp:\\?\usb#vid_0fd9&pid_0082&mi_00#7&5e6f&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global)";
+    const auto sPlusModel=source::elgatoUsbModel(splus),xModel=source::elgatoUsbModel(hd60x);
+    check(sPlusModel&&sPlusModel->productId==0x6A&&!sPlusModel->newChipset&&xModel&&xModel->newChipset&&
+          source::elgatoUsbModel(LR"(\\?\USB#VID_0FD9&PID_008A&MI_00#x#{65e8773d-8f56-11d0-a3b9-00a0c9223196})")&&
+          !source::elgatoUsbModel(LR"(\\?\usb#vid_0fd9&pid_009b&mi_00#x#{guid})")&&!source::elgatoUsbModel(LR"(\\?\usb#vid_046d&pid_006a#x#{guid})")&&
+          !source::elgatoUsbModel(L""),"USB model: HD60 S+ original chipset, HD60 X new chipset, other products excluded");
+    const auto defaults=[] {pipeline::ColorDescription c;c.matrixAssumed=c.primariesAssumed=c.transferAssumed=true;c.transfer=pipeline::TransferFunction::SRGB;c.range=pipeline::ColorRange::Limited;return c;};
+    ElgatoProperties source;source.hdr();
+    constexpr auto name=L"Game Capture HD60 S+";
+    // UVC cards answer the PCIe vendor set with failures.
+    ElgatoProperties uvc;uvc.unsupported=true;
+    {
+        ElgatoUsbHid hid;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,name,false,0,color,splus,&hid)&&hid.tonemap==1&&!color.isHdrPath()&&
+              hid.sent.size()==1&&hid.sent[0][0]==11&&hid.sent[0][1]==0x55&&hid.sent[0][2]==0x0A&&hid.sent[0][3]==1&&hid.sent[0][4]==1,
+              "HD60 S+ 8-bit: HID enables the hardware tonemapper (OBS parity)");
+    }
+    {
+        ElgatoUsbHid hid;hid.packet=source.packet;hid.badLength=true;hid.tonemap=1;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,name,true,0,color,splus,&hid)&&hid.tonemap==0&&color.transfer==pipeline::TransferFunction::PQ&&
+              color.primaries==pipeline::ColorPrimaries::BT2020&&color.hdrMaxCllNits==400&&color.fullRangeChroma,
+              "HD60 S+ P010: HID InfoFrame (firmware length quirk) detects PQ and turns the tonemapper off");
+    }
+    {
+        ElgatoUsbHid hid;hid.tonemap=1;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,name,true,0,color,splus,&hid)&&hid.tonemap==1&&hid.reads==1&&!color.isHdrPath(),
+              "HD60 S+ P010 with an SDR source reads the packet and writes nothing");
+    }
+    {
+        ElgatoUsbHid hid;hid.newChipset=true;hid.packet=source.packet;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,L"Game Capture HD60 X",true,0,color,hd60x,&hid)&&hid.tonemap==0&&color.transfer==pipeline::TransferFunction::PQ,
+              "HD60 X P010: new-chipset HID reports read PQ and turn the tonemapper off");
+        check(!hid.sent.empty()&&hid.sent.back()[0]==6&&hid.sent.back()[1]==6&&hid.sent.back()[2]==6&&hid.sent.back()[5]==0x0A&&hid.sent.back()[6]==0,
+              "HD60 X tonemap write uses the new-chipset I2C framing");
+    }
+    {
+        ElgatoUsbHid hid;hid.failWrites=true;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,name,false,0,color,splus,&hid),"HD60 S+ with an unavailable HID interface still connects");
+    }
+    {
+        ElgatoUsbHid hid;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,L"USB Video",false,0,color,splus,&hid)&&hid.tonemap==1,"an Elgato USB VID/PID is recognised even under a generic filter name");
+    }
+    {
+        ElgatoUsbHid hid;auto color=defaults();
+        source::ElgatoHdrControl control;
+        check(control.configure(&uvc,L"Elgato 4K X",false,0,color,L"",&hid)&&hid.writes==0,"cards without a supported USB path never touch HID");
+    }
+}
 template<class Check> void elgatoHdrCases(Check check) {
     elgato4kxMailboxCases(check);
+    elgatoUsbHidCases(check);
     using namespace veyra;
     constexpr auto name=L"Game Capture 4K60 Pro MK.2";
     const auto defaults=[] {pipeline::ColorDescription c;c.matrixAssumed=c.primariesAssumed=c.transferAssumed=true;c.transfer=pipeline::TransferFunction::SRGB;c.range=pipeline::ColorRange::Limited;return c;};

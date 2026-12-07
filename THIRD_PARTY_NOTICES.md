@@ -503,6 +503,18 @@ Veyra changes: uses the selected filter, sends one query per connection
 instead of polling, stops after a rejected first write, checks the reply
 framing and checksum, and validates the InfoFrame with the existing parser. Full license:
 `licenses/capture/ELGATO_NITLINK_MIT.txt`.
+2026-12-07: `elgatoUsbModel`, `openElgatoHid`, `setElgatoUsbTonemap` and
+`readElgatoUsbHdrPacket` adapt the HD60 S+ / HD60 X HID-to-I2C protocol from
+elgatosf/capture-device-support at `fe9630974d47f51bf54826e72fb8b654e620aa93`,
+`Library/ElgatoUVCDevice.cpp/.h` and `Library/win/EGAVHIDImplementation.cpp`:
+USB IDs (VID 0x0FD9, PID 0x006A/0x0082/0x008A), MCU I2C address 0x55,
+registers 0x09 (HDR packet) and 0x0A (tonemapper), original and new-chipset
+report IDs and framing, and the HD60 S+ DR payload-length workaround.
+Copyright (c) 2022-23 Corsair Memory, Inc., MIT. Veyra changes: opens only the
+HID function under the same USB card node as the selected video filter (OBS
+addresses every matching card), releases the handle after connection setup,
+treats HID failure as non-fatal, and feeds the packet to the existing
+validated parser.
 
 ## NVENC API declarations
 
